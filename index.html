@@ -51,6 +51,8 @@
   .danger{color:var(--red)}
   .name{width:100%;border:0;background:var(--card);border-radius:12px;padding:12px 14px;font-size:16px;margin-bottom:12px;font-family:inherit;color:var(--text)}
   .name::placeholder{color:var(--muted)}
+  .nudge{background:#fff7e0;color:#7a5a00;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px;cursor:pointer;text-align:center}
+  .abitem{display:flex;justify-content:space-between;width:100%;margin-top:8px}
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1f26;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.2s}
   .toast.show{opacity:1}
 </style>
@@ -59,6 +61,8 @@
 <div class="wrap">
 
   <input class="name" id="name" type="text" placeholder="שם (יופיע בדוח)" maxlength="40" autocomplete="name">
+
+  <div class="nudge" id="nudge" hidden></div>
 
   <div class="month">
     <button class="icon" id="next" aria-label="חודש קודם">›</button>
@@ -91,7 +95,7 @@
     <button class="btn" id="addManual">+ הוספת משמרת ידנית</button>
   </div>
   <div class="small">
-    גיבוי: <a id="backup">שמירת גיבוי</a> · <a id="restore">שחזור מגיבוי</a>
+    גיבוי: <a id="backup">שמירת גיבוי</a> · <a id="restore">שחזור מגיבוי</a> · <a id="autoRestore">גיבויים אוטומטיים</a>
     <input type="file" id="restoreFile" accept=".json" hidden>
   </div>
   <div class="small">
@@ -109,6 +113,11 @@
     <button class="btn" id="dlgCancel">ביטול</button>
     <button class="btn danger" id="dlgDelete">מחיקה</button>
   </div>
+</dialog>
+<dialog id="autoDlg">
+  <h3>גיבויים אוטומטיים</h3>
+  <div id="autoList"></div>
+  <div class="row"><button class="btn" id="autoClose">סגירה</button></div>
 </dialog>
 <dialog id="askDlg">
   <div id="askMsg" style="white-space:pre-line;font-size:16px;line-height:1.5"></div>
@@ -128,6 +137,16 @@ let data = load();
 let view = (() => { const d = new Date(); return {y:d.getFullYear(), m:d.getMonth()}; })();
 let editingId = null;
 
+const AB_KEY='shifts-autobackup', LF_KEY='shifts-lastfile';
+function readAB(){ try { return JSON.parse(localStorage.getItem(AB_KEY)) || {}; } catch(e){ return {}; } }
+function writeAB(o){ try { localStorage.setItem(AB_KEY, JSON.stringify(o)); } catch(e){} }
+function snapshot(key){
+  if (!data.shifts.length) return;
+  const o = readAB(); o[key] = {t: Date.now(), d: JSON.stringify(data)};
+  const days = Object.keys(o).filter(k => k !== 'before').sort();
+  while (days.length > 14) delete o[days.shift()];
+  writeAB(o);
+}
 function load(){
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.shifts)) return d; } catch(e){}
   return {shifts:[], active:null};
@@ -312,8 +331,11 @@ function download(blob, name){
 }
 
 /* גיבוי */
-document.getElementById('backup').onclick = () =>
+document.getElementById('backup').onclick = () => {
+  try { localStorage.setItem(LF_KEY, String(Date.now())); } catch(e){}
+  renderNudge();
   download(new Blob([JSON.stringify(data)], {type:'application/json'}), 'גיבוי-שעות-' + dayKey(Date.now()) + '.json');
+};
 document.getElementById('restore').onclick = () => document.getElementById('restoreFile').click();
 document.getElementById('restoreFile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
@@ -323,6 +345,7 @@ document.getElementById('restoreFile').onchange = e => {
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.shifts)) throw 0;
       if (!await ask('לשחזר מהגיבוי? הנתונים הנוכחיים יוחלפו.', 'שחזור')) return;
+      snapshot('before');
       data = {shifts:d.shifts, active:d.active||null, name:d.name||''}; nameEl.value = data.name; save(); render(); toast('שוחזר בהצלחה');
     } catch(_) { toast('קובץ גיבוי לא תקין'); }
   };
@@ -333,6 +356,7 @@ document.getElementById('resetMonth').onclick = async () => {
   const n = monthShifts().length;
   if (!n) return toast('אין נתונים בחודש הזה');
   if (!await ask('למחוק ' + n + ' משמרות של ' + MONTHS[view.m] + ' ' + view.y + '?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
+  snapshot('before');
   const ids = new Set(monthShifts().map(x => x.id));
   data.shifts = data.shifts.filter(x => !ids.has(x.id));
   save(); render(); toast('החודש אופס');
@@ -341,9 +365,46 @@ document.getElementById('resetAll').onclick = async () => {
   if (!data.shifts.length && !data.active) return toast('אין נתונים למחיקה');
   if (!await ask('למחוק את כל המשמרות מכל החודשים?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
   if (!await ask('בטוח? זו הפעולה האחרונה לפני המחיקה.', 'כן, למחוק')) return;
+  snapshot('before');
   data.shifts = []; data.active = null;
   save(); render(); toast('כל הנתונים נמחקו');
 };
+
+function renderNudge(){
+  const el = document.getElementById('nudge');
+  let last = 0; try { last = Number(localStorage.getItem(LF_KEY)) || 0; } catch(e){}
+  const days = Math.floor((Date.now() - last)/86400000);
+  if (!data.shifts.length) { el.hidden = true; return; }
+  if (!last) { el.textContent = '💾 עוד לא נשמר גיבוי לקובץ – לחץ כאן לגיבוי'; el.hidden = false; }
+  else if (days >= 7) { el.textContent = '💾 לא גובה לקובץ כבר ' + days + ' ימים – לחץ כאן לגיבוי'; el.hidden = false; }
+  else el.hidden = true;
+}
+document.getElementById('nudge').onclick = () => document.getElementById('backup').onclick();
+
+const autoDlg = document.getElementById('autoDlg');
+document.getElementById('autoRestore').onclick = () => {
+  const o = readAB(), keys = Object.keys(o).sort().reverse();
+  const box = document.getElementById('autoList');
+  if (!keys.length) box.innerHTML = '<div class="empty">עדיין אין גיבויים אוטומטיים</div>';
+  else box.innerHTML = keys.map(k => {
+    let n = 0; try { n = JSON.parse(o[k].d).shifts.length; } catch(e){}
+    const label = k === 'before' ? 'לפני המחיקה/השחזור האחרון' : k.split('-').reverse().join('/');
+    return '<button class="btn abitem" data-k="'+k+'"><span>'+label+'</span><span>'+n+' משמרות</span></button>';
+  }).join('');
+  autoDlg.showModal();
+};
+document.getElementById('autoClose').onclick = () => autoDlg.close();
+document.getElementById('autoList').addEventListener('click', async e => {
+  const b = e.target.closest('.abitem'); if (!b) return;
+  const o = readAB(), item = o[b.dataset.k]; if (!item) return;
+  if (!await ask('לשחזר את הגיבוי הזה? הנתונים הנוכחיים יוחלפו.', 'שחזור')) return;
+  snapshot('before');
+  try {
+    const d = JSON.parse(item.d);
+    data = {shifts:d.shifts, active:null, name:d.name||''};
+    nameEl.value = data.name; save(); autoDlg.close(); render(); toast('שוחזר בהצלחה');
+  } catch(_) { toast('הגיבוי פגום'); }
+});
 
 function toast(msg){
   const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
@@ -352,7 +413,8 @@ function toast(msg){
 const nameEl = document.getElementById('name');
 nameEl.value = data.name || '';
 nameEl.oninput = () => { data.name = nameEl.value.trim(); save(); };
-render();
+if (!(dayKey(Date.now()) in readAB())) snapshot(dayKey(Date.now()));
+render(); renderNudge();
 </script>
 </body>
 </html>
