@@ -140,6 +140,13 @@ let editingId = null;
 const AB_KEY='shifts-autobackup', LF_KEY='shifts-lastfile';
 function readAB(){ try { return JSON.parse(localStorage.getItem(AB_KEY)) || {}; } catch(e){ return {}; } }
 function writeAB(o){ try { localStorage.setItem(AB_KEY, JSON.stringify(o)); } catch(e){} }
+const AR_KEY='shifts-archive';
+function readAR(){ try { return JSON.parse(localStorage.getItem(AR_KEY)) || {}; } catch(e){ return {}; } }
+function archiveSync(){
+  const a = readAR();
+  data.shifts.forEach(x => { a[x.id] = x; });
+  try { localStorage.setItem(AR_KEY, JSON.stringify(a)); } catch(e){}
+}
 function snapshot(key){
   if (!data.shifts.length) return;
   const o = readAB(); o[key] = {t: Date.now(), d: JSON.stringify(data)};
@@ -153,6 +160,7 @@ function load(){
 }
 function save(){
   try { localStorage.setItem(KEY, JSON.stringify(data)); } catch(e){ toast('שגיאה בשמירה בדפדפן'); }
+  archiveSync();
 }
 function ask(msg, yes){
   return new Promise(res => {
@@ -385,8 +393,10 @@ const autoDlg = document.getElementById('autoDlg');
 document.getElementById('autoRestore').onclick = () => {
   const o = readAB(), keys = Object.keys(o).sort().reverse();
   const box = document.getElementById('autoList');
-  if (!keys.length) box.innerHTML = '<div class="empty">עדיין אין גיבויים אוטומטיים</div>';
-  else box.innerHTML = keys.map(k => {
+  const arN = Object.keys(readAR()).length;
+  const arHtml = arN ? '<button class="btn abitem primary" data-k="__archive__"><span>ארכיון מלא (כל מה שנרשם)</span><span>'+arN+' משמרות</span></button>' : '';
+  if (!keys.length && !arN) box.innerHTML = '<div class="empty">עדיין אין גיבויים אוטומטיים</div>';
+  else box.innerHTML = arHtml + keys.map(k => {
     let n = 0; try { n = JSON.parse(o[k].d).shifts.length; } catch(e){}
     const label = k === 'before' ? 'לפני המחיקה/השחזור האחרון' : k.split('-').reverse().join('/');
     return '<button class="btn abitem" data-k="'+k+'"><span>'+label+'</span><span>'+n+' משמרות</span></button>';
@@ -396,6 +406,13 @@ document.getElementById('autoRestore').onclick = () => {
 document.getElementById('autoClose').onclick = () => autoDlg.close();
 document.getElementById('autoList').addEventListener('click', async e => {
   const b = e.target.closest('.abitem'); if (!b) return;
+  if (b.dataset.k === '__archive__') {
+    const all = Object.values(readAR());
+    if (!await ask('לשחזר את כל ' + all.length + ' המשמרות מהארכיון? הנתונים הנוכחיים יוחלפו.', 'שחזור')) return;
+    snapshot('before');
+    data.shifts = all; save(); autoDlg.close(); render(); renderNudge(); toast('שוחזר בהצלחה');
+    return;
+  }
   const o = readAB(), item = o[b.dataset.k]; if (!item) return;
   if (!await ask('לשחזר את הגיבוי הזה? הנתונים הנוכחיים יוחלפו.', 'שחזור')) return;
   snapshot('before');
@@ -414,6 +431,7 @@ const nameEl = document.getElementById('name');
 nameEl.value = data.name || '';
 nameEl.oninput = () => { data.name = nameEl.value.trim(); save(); };
 if (!(dayKey(Date.now()) in readAB())) snapshot(dayKey(Date.now()));
+archiveSync();
 render(); renderNudge();
 </script>
 </body>
