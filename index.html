@@ -105,6 +105,7 @@
     גיבוי: <a id="backup">שמירת גיבוי</a> · <a id="restore">שחזור מגיבוי</a> · <a id="autoRestore">גיבויים אוטומטיים</a>
     <input type="file" id="restoreFile" accept=".json" hidden>
   </div>
+  <div class="small"><label style="cursor:pointer"><input type="checkbox" id="autoFile"> שמירת גיבוי לקובץ אוטומטית אחרי כל משמרת</label></div>
   <div class="small" id="trashRow" hidden><a id="trashLink" style="color:var(--accent);font-weight:600;font-size:14px"></a></div>
   <div class="small">
     <a id="resetMonth" class="danger">איפוס החודש המוצג</a> · <a id="resetAll" class="danger">מחיקת כל הנתונים</a>
@@ -276,6 +277,9 @@ document.getElementById('mainBtn').onclick = async () => {
     data.shifts.push({id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), start: st, end});
     data.active = null;
     const d = new Date(end); view = {y:d.getFullYear(), m:d.getMonth()};
+    save(); render();
+    if (autoFileOn()) backupToFile();
+    return;
   }
   save(); render();
 };
@@ -379,11 +383,17 @@ function download(blob, name){
 }
 
 /* גיבוי */
-document.getElementById('backup').onclick = () => {
+function backupToFile(){
   try { localStorage.setItem(LF_KEY, String(Date.now())); } catch(e){}
   renderNudge();
   download(new Blob([JSON.stringify(data)], {type:'application/json'}), 'גיבוי-שעות-' + dayKey(Date.now()) + '.json');
-};
+}
+document.getElementById('backup').onclick = backupToFile;
+const AF_KEY = 'shifts-autofile';
+const autoFileOn = () => { try { return localStorage.getItem(AF_KEY) !== '0'; } catch(e){ return true; } };
+const afEl = document.getElementById('autoFile');
+afEl.checked = autoFileOn();
+afEl.onchange = () => { try { localStorage.setItem(AF_KEY, afEl.checked ? '1' : '0'); } catch(e){} toast(afEl.checked ? 'גיבוי לקובץ אחרי כל משמרת: פעיל' : 'גיבוי לקובץ אחרי כל משמרת: כבוי'); };
 document.getElementById('restore').onclick = () => document.getElementById('restoreFile').click();
 document.getElementById('restoreFile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
