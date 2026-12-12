@@ -53,6 +53,10 @@
   .name::placeholder{color:var(--muted)}
   .nudge{background:#fff7e0;color:#7a5a00;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px;cursor:pointer;text-align:center}
   .abitem{display:flex;justify-content:space-between;width:100%;margin-top:8px}
+  .mrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+  .mrow:first-child{border-top:0}
+  .mrow input{width:20px;height:20px;flex:none}
+  .mrow span:last-child{margin-inline-start:auto;color:var(--muted);font-variant-numeric:tabular-nums}
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1f26;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.2s}
   .toast.show{opacity:1}
 </style>
@@ -113,6 +117,17 @@
     <button class="btn primary" id="dlgSave">שמירה</button>
     <button class="btn" id="dlgCancel">ביטול</button>
     <button class="btn danger" id="dlgDelete">מחיקה</button>
+  </div>
+</dialog>
+<dialog id="sendDlg">
+  <h3>דוח מלא</h3>
+  <div style="font-size:13px;color:var(--muted)">בחר חודשים לדוח</div>
+  <div id="monthChecks"></div>
+  <div class="actions" style="margin-top:14px">
+    <button class="btn wa" id="sendPdf" style="min-width:100%;padding:14px">שליחה בוואטסאפ (PDF)</button>
+    <button class="btn" id="savePdf">שמירת PDF</button>
+    <button class="btn" id="sendText">שליחה כטקסט</button>
+    <button class="btn" id="sendClose">סגירה</button>
   </div>
 </dialog>
 <dialog id="trashDlg">
@@ -199,9 +214,9 @@ const dateStr = ts => { const d = new Date(ts); return pad(d.getDate())+'/'+pad(
 const dayKey = ts => { const d = new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
 const toLocalInput = ts => { const d = new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes()); };
 
-function monthShifts(){
+function monthShifts(y=view.y, m=view.m){
   return data.shifts
-    .filter(s => { const d = new Date(s.start); return d.getFullYear()===view.y && d.getMonth()===view.m; })
+    .filter(s => { const d = new Date(s.start); return d.getFullYear()===y && d.getMonth()===m; })
     .sort((a,b) => a.start - b.start);
 }
 function groupByDay(list){
@@ -304,10 +319,10 @@ document.getElementById('dlgDelete').onclick = async () => {
 };
 
 /* דוחות */
-function reportText(){
-  const list = monthShifts(), groups = groupByDay(list);
+function reportText(y=view.y, m=view.m){
+  const list = monthShifts(y, m), groups = groupByDay(list);
   const total = list.reduce((a,s) => a + mins(s), 0);
-  let t = '📋 *דוח שעות – ' + MONTHS[view.m] + ' ' + view.y + '*\n' + (data.name ? '👤 ' + data.name + '\n' : '') + '\n';
+  let t = '📋 *דוח שעות – ' + MONTHS[m] + ' ' + y + '*\n' + (data.name ? '👤 ' + data.name + '\n' : '') + '\n';
   Object.keys(groups).sort().forEach(k => {
     const arr = groups[k], d = new Date(arr[0].start);
     const sum = arr.reduce((a,s) => a + mins(s), 0);
@@ -329,10 +344,7 @@ function reportCSV(){
 }
 const fileName = () => 'שעות-' + (data.name ? data.name.replace(/[^\p{L}\p{N} ._-]/gu,'') + '-' : '') + view.y + '-' + pad(view.m+1) + '.csv';
 
-document.getElementById('wa').onclick = () => {
-  if (!monthShifts().length) return toast('אין נתונים לשליחה');
-  window.open('https://wa.me/?text=' + encodeURIComponent(reportText()), '_blank');
-};
+document.getElementById('wa').onclick = () => openSend();
 document.getElementById('copy').onclick = async () => {
   if (!monthShifts().length) return toast('אין נתונים להעתקה');
   try { await navigator.clipboard.writeText(reportText()); toast('הדוח הועתק'); }
@@ -463,6 +475,155 @@ document.getElementById('trashList').addEventListener('click', e => {
   const b = e.target.closest('.abitem'); if (!b) return;
   restoreFromTrash([b.dataset.id]); toast('שוחזר');
 });
+
+/* ===== דוח PDF מלא ===== */
+function monthsWithData(){
+  const set = {};
+  data.shifts.forEach(x => { const d = new Date(x.start); set[d.getFullYear()+'-'+d.getMonth()] = [d.getFullYear(), d.getMonth()]; });
+  return Object.values(set).sort((a,b) => (b[0]-a[0]) || (b[1]-a[1]));
+}
+const sendDlg = document.getElementById('sendDlg');
+function openSend(){
+  const list = monthsWithData();
+  if (!list.length) return toast('אין נתונים לשליחה');
+  document.getElementById('monthChecks').innerHTML = list.map(([y,m]) => {
+    const sh = monthShifts(y,m), tot = sh.reduce((a,x)=>a+mins(x),0), days = Object.keys(groupByDay(sh)).length;
+    const on = (y===view.y && m===view.m) ? ' checked' : '';
+    return '<label class="mrow"><input type="checkbox" data-y="'+y+'" data-m="'+m+'"'+on+'><span>'+MONTHS[m]+' '+y+'</span><span>'+hm(tot)+' · '+days+' ימים</span></label>';
+  }).join('');
+  sendDlg.showModal();
+}
+function selectedMonths(){
+  const r = [...document.querySelectorAll('#monthChecks input:checked')].map(i => [Number(i.dataset.y), Number(i.dataset.m)]);
+  r.sort((a,b) => (a[0]-b[0]) || (a[1]-b[1]));
+  return r;
+}
+function pdfName(sel){
+  const f = x => x[0]+'-'+pad(x[1]+1);
+  const base = sel.length === 1 ? f(sel[0]) : f(sel[0])+'_'+f(sel[sel.length-1]);
+  return 'שעות-' + (data.name ? data.name.replace(/[^\p{L}\p{N} ._-]/gu,'') + '-' : '') + base + '.pdf';
+}
+
+function buildPDF(pages){
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (id, fn) => { offs[id] = len; push(id+' 0 obj\n'); fn(); push('\nendobj\n'); };
+  const n = pages.length, total = 3 + 3*n;
+  push('%PDF-1.4\n');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push('<< /Type /Pages /Count '+n+' /Kids ['+pages.map((_,i) => (3+3*i)+' 0 R').join(' ')+'] >>'));
+  pages.forEach((j,i) => {
+    const pg = 3+3*i, ct = 4+3*i, im = 5+3*i, c = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+    obj(pg, () => push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 '+im+' 0 R >> >> /Contents '+ct+' 0 R >>'));
+    obj(ct, () => push('<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream'));
+    obj(im, () => { push('<< /Type /XObject /Subtype /Image /Width '+j.w+' /Height '+j.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+j.bytes.length+' >>\nstream\n'); push(j.bytes); push('\nendstream'); });
+  });
+  const xref = len;
+  push('xref\n0 '+total+'\n0000000000 65535 f \n');
+  for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10,'0')+' 00000 n \n');
+  push('trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF');
+  return new Blob(parts, {type:'application/pdf'});
+}
+
+function renderReportPages(sel){
+  const W = 1240, H = 1754, M = 80, ROW = 52, canvases = [];
+  const F = (w, sz) => w+' '+sz+'px -apple-system, "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif';
+  let cv, ctx, y;
+  const newPage = () => {
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,W,H);
+    ctx.direction = 'rtl'; ctx.textBaseline = 'middle'; canvases.push(cv); y = M;
+  };
+  const txt = (t, x, yy, font, color, align) => { ctx.font = font; ctx.fillStyle = color || '#1c1f26'; ctx.textAlign = align || 'right'; ctx.fillText(t, x, yy); };
+  const need = h => { if (y + h > H - 110) newPage(); };
+  const cols = [W-M-130, W-M-350, W-M-540, W-M-740, M+120]; // תאריך, יום, התחלה, סיום, משך
+
+  newPage();
+  txt('דוח שעות עבודה', W-M, y+30, F('700', 56)); y += 80;
+  if (data.name) { txt(data.name, W-M, y+16, F('600', 34)); y += 52; }
+  const first = sel[0], last = sel[sel.length-1];
+  txt(sel.length === 1 ? MONTHS[first[1]]+' '+first[0] : MONTHS[first[1]]+' '+first[0]+' – '+MONTHS[last[1]]+' '+last[0], W-M, y+14, F('400', 30), '#7a8190'); y += 70;
+
+  let grand = 0, grandDays = 0;
+  sel.forEach(([yy, mm]) => {
+    const list = monthShifts(yy, mm), groups = groupByDay(list), tot = list.reduce((a,x)=>a+mins(x),0);
+    grand += tot; grandDays += Object.keys(groups).length;
+    need(ROW*3 + 20);
+    ctx.fillStyle = '#2f6fed'; ctx.fillRect(M, y, W-2*M, 64);
+    txt(MONTHS[mm]+' '+yy, W-M-24, y+32, F('700', 34), '#fff');
+    txt(hm(tot)+' שעות', M+24, y+32, F('700', 34), '#fff', 'left'); y += 64;
+    const head = () => {
+      ctx.fillStyle = '#eef1f6'; ctx.fillRect(M, y, W-2*M, ROW);
+      ['תאריך','יום','התחלה','סיום','משך'].forEach((h,i) => txt(h, cols[i], y+ROW/2, F('600', 26), '#7a8190', 'center')); y += ROW;
+    };
+    head();
+    let alt = false;
+    Object.keys(groups).sort().forEach(k => {
+      const arr = groups[k];
+      arr.forEach((s, idx) => {
+        if (y + ROW > H - 110) { newPage(); head(); }
+        if (alt) { ctx.fillStyle = '#f8f9fb'; ctx.fillRect(M, y, W-2*M, ROW); }
+        alt = !alt;
+        const d = new Date(s.start);
+        txt(dateStr(s.start)+'/'+d.getFullYear(), cols[0], y+ROW/2, F('400', 27), '#1c1f26', 'center');
+        txt(DAYS[d.getDay()], cols[1], y+ROW/2, F('400', 27), '#1c1f26', 'center');
+        txt(timeStr(s.start), cols[2], y+ROW/2, F('400', 27), '#1c1f26', 'center');
+        txt(timeStr(s.end), cols[3], y+ROW/2, F('400', 27), '#1c1f26', 'center');
+        txt(hm(mins(s)), cols[4], y+ROW/2, F('600', 27), '#1c1f26', 'center');
+        y += ROW;
+      });
+    });
+    need(ROW + 40);
+    ctx.fillStyle = '#e9f0ff'; ctx.fillRect(M, y, W-2*M, ROW+8);
+    txt('סה״כ '+MONTHS[mm]+' · '+Object.keys(groups).length+' ימי עבודה', W-M-24, y+(ROW+8)/2, F('700', 28), '#1c3f99');
+    txt(hm(tot)+' שעות', M+24, y+(ROW+8)/2, F('700', 30), '#1c3f99', 'left'); y += ROW + 8 + 44;
+  });
+
+  if (sel.length > 1) {
+    need(120);
+    ctx.fillStyle = '#1c1f26'; ctx.fillRect(M, y, W-2*M, 80);
+    txt('סה״כ כללי · '+grandDays+' ימי עבודה', W-M-24, y+40, F('700', 32), '#fff');
+    txt(hm(grand)+' שעות', M+24, y+40, F('700', 36), '#fff', 'left');
+  }
+  const now = new Date();
+  canvases.forEach((c, i) => {
+    const g = c.getContext('2d'); g.direction = 'rtl'; g.textBaseline = 'middle';
+    g.font = F('400', 22); g.fillStyle = '#9aa1ae';
+    g.textAlign = 'right'; g.fillText('הופק ב-'+dateStr(now.getTime())+'/'+now.getFullYear(), W-M, H-60);
+    g.textAlign = 'left'; g.fillText('עמוד '+(i+1)+' מתוך '+canvases.length, M, H-60);
+  });
+  return canvases.map(c => {
+    const b64 = c.toDataURL('image/jpeg', 0.92).split(',')[1], bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return {bytes, w:c.width, h:c.height};
+  });
+}
+function makePDF(sel){ return buildPDF(renderReportPages(sel)); }
+
+document.getElementById('sendClose').onclick = () => sendDlg.close();
+document.getElementById('savePdf').onclick = () => {
+  const sel = selectedMonths(); if (!sel.length) return toast('בחר לפחות חודש אחד');
+  download(makePDF(sel), pdfName(sel)); sendDlg.close();
+};
+document.getElementById('sendPdf').onclick = async () => {
+  const sel = selectedMonths(); if (!sel.length) return toast('בחר לפחות חודש אחד');
+  const blob = makePDF(sel), name = pdfName(sel);
+  const file = new File([blob], name, {type:'application/pdf'});
+  const title = 'דוח שעות' + (data.name ? ' – ' + data.name : '');
+  if (navigator.canShare && navigator.canShare({files:[file]})) {
+    try { await navigator.share({files:[file], title, text:title}); sendDlg.close(); return; }
+    catch(e){ if (e.name === 'AbortError') return; }
+  }
+  download(blob, name);
+  window.open('https://wa.me/?text=' + encodeURIComponent(title + ' (הקובץ נשמר בטלפון – צרף אותו מהקבצים)'), '_blank');
+  sendDlg.close();
+};
+document.getElementById('sendText').onclick = () => {
+  const sel = selectedMonths(); if (!sel.length) return toast('בחר לפחות חודש אחד');
+  window.open('https://wa.me/?text=' + encodeURIComponent(sel.map(([y,m]) => reportText(y,m)).join('\n\n')), '_blank');
+  sendDlg.close();
+};
 
 function toast(msg){
   const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
