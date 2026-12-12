@@ -98,6 +98,7 @@
     גיבוי: <a id="backup">שמירת גיבוי</a> · <a id="restore">שחזור מגיבוי</a> · <a id="autoRestore">גיבויים אוטומטיים</a>
     <input type="file" id="restoreFile" accept=".json" hidden>
   </div>
+  <div class="small" id="trashRow" hidden><a id="trashLink" style="color:var(--accent);font-weight:600;font-size:14px"></a></div>
   <div class="small">
     <a id="resetMonth" class="danger">איפוס החודש המוצג</a> · <a id="resetAll" class="danger">מחיקת כל הנתונים</a>
   </div>
@@ -113,6 +114,12 @@
     <button class="btn" id="dlgCancel">ביטול</button>
     <button class="btn danger" id="dlgDelete">מחיקה</button>
   </div>
+</dialog>
+<dialog id="trashDlg">
+  <h3>מחיקות אחרונות</h3>
+  <div style="font-size:13px;color:var(--muted)">אפשר לשחזר עד 24 שעות אחרי המחיקה</div>
+  <div id="trashList"></div>
+  <div class="row"><button class="btn primary" id="trashAll">שחזור הכל</button><button class="btn" id="trashClose">סגירה</button></div>
 </dialog>
 <dialog id="autoDlg">
   <h3>גיבויים אוטומטיים</h3>
@@ -140,6 +147,15 @@ let editingId = null;
 const AB_KEY='shifts-autobackup', LF_KEY='shifts-lastfile';
 function readAB(){ try { return JSON.parse(localStorage.getItem(AB_KEY)) || {}; } catch(e){ return {}; } }
 function writeAB(o){ try { localStorage.setItem(AB_KEY, JSON.stringify(o)); } catch(e){} }
+const TR_KEY='shifts-trash';
+function readTR(){ try { return (JSON.parse(localStorage.getItem(TR_KEY)) || []).filter(x => Date.now() - x.at < 86400000); } catch(e){ return []; } }
+function writeTR(a){ try { localStorage.setItem(TR_KEY, JSON.stringify(a)); } catch(e){} renderTrashLink(); }
+function trash(list){ const a = readTR(); list.forEach(sh => { if (!a.some(x => x.s.id === sh.id)) a.push({s:sh, at:Date.now()}); }); writeTR(a); }
+function renderTrashLink(){
+  const n = readTR().length;
+  document.getElementById('trashRow').hidden = !n;
+  document.getElementById('trashLink').textContent = '↩ שחזור מחיקות (' + n + ')';
+}
 const AR_KEY='shifts-archive';
 function readAR(){ try { return JSON.parse(localStorage.getItem(AR_KEY)) || {}; } catch(e){ return {}; } }
 function archiveSync(){
@@ -282,6 +298,7 @@ document.getElementById('dlgSave').onclick = () => {
 };
 document.getElementById('dlgDelete').onclick = async () => {
   if (!await ask('למחוק את המשמרת?', 'מחיקה')) return;
+  trash(data.shifts.filter(v => v.id === editingId));
   data.shifts = data.shifts.filter(v => v.id !== editingId);
   save(); dlg.close(); render();
 };
@@ -365,17 +382,19 @@ document.getElementById('resetMonth').onclick = async () => {
   if (!n) return toast('אין נתונים בחודש הזה');
   if (!await ask('למחוק ' + n + ' משמרות של ' + MONTHS[view.m] + ' ' + view.y + '?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
   snapshot('before');
+  trash(monthShifts());
   const ids = new Set(monthShifts().map(x => x.id));
   data.shifts = data.shifts.filter(x => !ids.has(x.id));
-  save(); render(); toast('החודש אופס');
+  save(); render(); toast('החודש אופס – אפשר לשחזר עד 24 שעות');
 };
 document.getElementById('resetAll').onclick = async () => {
   if (!data.shifts.length && !data.active) return toast('אין נתונים למחיקה');
   if (!await ask('למחוק את כל המשמרות מכל החודשים?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
   if (!await ask('בטוח? זו הפעולה האחרונה לפני המחיקה.', 'כן, למחוק')) return;
   snapshot('before');
+  trash(data.shifts.slice());
   data.shifts = []; data.active = null;
-  save(); render(); toast('כל הנתונים נמחקו');
+  save(); render(); toast('הכל נמחק – אפשר לשחזר עד 24 שעות');
 };
 
 function renderNudge(){
@@ -423,6 +442,28 @@ document.getElementById('autoList').addEventListener('click', async e => {
   } catch(_) { toast('הגיבוי פגום'); }
 });
 
+const trashDlg = document.getElementById('trashDlg');
+function renderTrashList(){
+  const a = readTR().sort((x,y) => y.at - x.at);
+  document.getElementById('trashList').innerHTML = a.length ? a.map(x => {
+    const d = new Date(x.s.start);
+    return '<button class="btn abitem" data-id="'+x.s.id+'"><span>'+DAYS[d.getDay()]+' '+dateStr(x.s.start)+' '+timeStr(x.s.start)+'–'+timeStr(x.s.end)+'</span><span>↩ '+hm(mins(x.s))+'</span></button>';
+  }).join('') : '<div class="empty">אין מחיקות לשחזור</div>';
+}
+function restoreFromTrash(ids){
+  const a = readTR();
+  a.filter(x => ids.includes(x.s.id)).forEach(x => { if (!data.shifts.some(v => v.id === x.s.id)) data.shifts.push(x.s); });
+  writeTR(a.filter(x => !ids.includes(x.s.id)));
+  save(); render(); renderNudge(); renderTrashList();
+}
+document.getElementById('trashLink').onclick = () => { renderTrashList(); trashDlg.showModal(); };
+document.getElementById('trashClose').onclick = () => trashDlg.close();
+document.getElementById('trashAll').onclick = () => { const ids = readTR().map(x => x.s.id); if (!ids.length) return toast('אין מה לשחזר'); restoreFromTrash(ids); toast('שוחזר'); trashDlg.close(); };
+document.getElementById('trashList').addEventListener('click', e => {
+  const b = e.target.closest('.abitem'); if (!b) return;
+  restoreFromTrash([b.dataset.id]); toast('שוחזר');
+});
+
 function toast(msg){
   const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
@@ -432,7 +473,7 @@ nameEl.value = data.name || '';
 nameEl.oninput = () => { data.name = nameEl.value.trim(); save(); };
 if (!(dayKey(Date.now()) in readAB())) snapshot(dayKey(Date.now()));
 archiveSync();
-render(); renderNudge();
+render(); renderNudge(); renderTrashLink();
 </script>
 </body>
 </html>
