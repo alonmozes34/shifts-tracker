@@ -37,6 +37,9 @@
   .dayhead{display:flex;justify-content:space-between;font-weight:600;margin-bottom:4px}
   .dayhead span:last-child{color:var(--accent);font-variant-numeric:tabular-nums}
   .shift{display:flex;justify-content:space-between;color:var(--muted);font-size:14px;padding:6px 0;cursor:pointer;font-variant-numeric:tabular-nums}
+  .shift{align-items:center;gap:10px}
+  .shift span:first-child{flex:1}
+  .del{border:0;background:#fdecec;color:var(--red);width:32px;height:32px;border-radius:10px;font-size:15px;cursor:pointer;flex:none}
   .empty{text-align:center;color:var(--muted);padding:18px 0}
   .small{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
   .small a{color:var(--muted);cursor:pointer;text-decoration:underline;margin:0 6px}
@@ -240,7 +243,7 @@ function render(){
       const arr = groups[k], d = new Date(arr[0].start);
       const sum = arr.reduce((a,s) => a + mins(s), 0);
       return '<div class="day"><div class="dayhead"><span>יום '+DAYS[d.getDay()]+' '+dateStr(arr[0].start)+'</span><span>'+hm(sum)+'</span></div>' +
-        arr.map(s => '<div class="shift" data-id="'+s.id+'"><span>'+timeStr(s.start)+' – '+timeStr(s.end)+'</span><span>'+hm(mins(s))+'</span></div>').join('') + '</div>';
+        arr.map(s => '<div class="shift" data-id="'+s.id+'"><span>'+timeStr(s.start)+' – '+timeStr(s.end)+'</span><span>'+hm(mins(s))+'</span><button class="del" data-del="'+s.id+'" aria-label="מחיקת משמרת">✕</button></div>').join('') + '</div>';
     }).join('');
   }
   renderStatus();
@@ -282,7 +285,18 @@ document.getElementById('next').onclick = () => { view.m--; if (view.m<0){view.m
 
 /* עריכה / הוספה */
 const dlg = document.getElementById('dlg');
+async function deleteShift(id){
+  const s = data.shifts.find(v => v.id === id); if (!s) return false;
+  const d = new Date(s.start);
+  if (!await ask('למחוק את המשמרת?\n' + DAYS[d.getDay()] + ' ' + dateStr(s.start) + ' · ' + timeStr(s.start) + '–' + timeStr(s.end) + ' (' + hm(mins(s)) + ')', 'מחיקה')) return false;
+  trash([s]);
+  data.shifts = data.shifts.filter(v => v.id !== id);
+  save(); render(); toast('נמחק – אפשר לשחזר עד 24 שעות');
+  return true;
+}
 document.getElementById('list').addEventListener('click', e => {
+  const delBtn = e.target.closest('.del');
+  if (delBtn) { deleteShift(delBtn.dataset.del); return; }
   const el = e.target.closest('.shift'); if (!el) return;
   const s = data.shifts.find(x => x.id === el.dataset.id); if (!s) return;
   editingId = s.id;
@@ -312,10 +326,7 @@ document.getElementById('dlgSave').onclick = () => {
   const d = new Date(s); view = {y:d.getFullYear(), m:d.getMonth()}; render();
 };
 document.getElementById('dlgDelete').onclick = async () => {
-  if (!await ask('למחוק את המשמרת?', 'מחיקה')) return;
-  trash(data.shifts.filter(v => v.id === editingId));
-  data.shifts = data.shifts.filter(v => v.id !== editingId);
-  save(); dlg.close(); render();
+  if (await deleteShift(editingId)) dlg.close();
 };
 
 /* דוחות */
