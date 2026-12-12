@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>שעות עבודה</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --text:#1c1f26; --muted:#7a8190; --line:#eceef2;
+    --accent:#2f6fed; --green:#1fa971; --red:#e5484d;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"Segoe UI",Arial,"Noto Sans Hebrew",sans-serif;
+    padding:env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom))}
+  .wrap{max-width:520px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .month{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .month b{font-size:18px}
+  .icon{border:0;background:var(--card);width:40px;height:40px;border-radius:12px;font-size:20px;color:var(--text);cursor:pointer}
+  .status{text-align:center}
+  .status .label{color:var(--muted);font-size:14px;min-height:20px}
+  .status .timer{font-size:40px;font-weight:600;font-variant-numeric:tabular-nums;margin:6px 0 14px;letter-spacing:1px}
+  .big{width:100%;border:0;border-radius:16px;padding:18px;font-size:20px;font-weight:600;color:#fff;background:var(--green);cursor:pointer}
+  .big.stop{background:var(--red)}
+  .big:active{transform:scale(.99)}
+  .sum{display:flex;gap:12px}
+  .sum div{flex:1;text-align:center}
+  .sum .n{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+  .sum .t{font-size:13px;color:var(--muted)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{flex:1;min-width:30%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 6px;font-size:14px;cursor:pointer;color:var(--text)}
+  .btn.wa{background:#25d366;border-color:#25d366;color:#fff;font-weight:600}
+  .day{padding:10px 0;border-top:1px solid var(--line)}
+  .day:first-child{border-top:0}
+  .dayhead{display:flex;justify-content:space-between;font-weight:600;margin-bottom:4px}
+  .dayhead span:last-child{color:var(--accent);font-variant-numeric:tabular-nums}
+  .shift{display:flex;justify-content:space-between;color:var(--muted);font-size:14px;padding:6px 0;cursor:pointer;font-variant-numeric:tabular-nums}
+  .empty{text-align:center;color:var(--muted);padding:18px 0}
+  .small{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
+  .small a{color:var(--muted);cursor:pointer;text-decoration:underline;margin:0 6px}
+  dialog{border:0;border-radius:18px;padding:20px;width:min(92vw,380px);color:var(--text)}
+  dialog::backdrop{background:rgba(0,0,0,.35)}
+  dialog h3{margin:0 0 12px}
+  dialog label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  dialog input{width:100%;padding:12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:#fff;font-family:inherit}
+  .row{display:flex;gap:8px;margin-top:16px}
+  .row .btn{padding:13px}
+  .primary{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important;font-weight:600}
+  .danger{color:var(--red)}
+  .name{width:100%;border:0;background:var(--card);border-radius:12px;padding:12px 14px;font-size:16px;margin-bottom:12px;font-family:inherit;color:var(--text)}
+  .name::placeholder{color:var(--muted)}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1f26;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.2s}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <input class="name" id="name" type="text" placeholder="שם (יופיע בדוח)" maxlength="40" autocomplete="name">
+
+  <div class="month">
+    <button class="icon" id="next" aria-label="חודש קודם">›</button>
+    <b id="monthTitle"></b>
+    <button class="icon" id="prev" aria-label="חודש הבא">‹</button>
+  </div>
+
+  <div class="card status">
+    <div class="label" id="label"></div>
+    <div class="timer" id="timer">0:00:00</div>
+    <button class="big" id="mainBtn">התחלתי</button>
+  </div>
+
+  <div class="card sum">
+    <div><div class="n" id="mTotal">0:00</div><div class="t">סה״כ שעות החודש</div></div>
+    <div><div class="n" id="mDays">0</div><div class="t">ימי עבודה</div></div>
+  </div>
+
+  <div class="card">
+    <div class="actions">
+      <button class="btn wa" id="wa">שליחה בוואטסאפ</button>
+      <button class="btn" id="file">שמירה / שיתוף קובץ</button>
+      <button class="btn" id="copy">העתקה</button>
+    </div>
+  </div>
+
+  <div class="card" id="list"></div>
+
+  <div class="actions" style="margin-bottom:8px">
+    <button class="btn" id="addManual">+ הוספת משמרת ידנית</button>
+  </div>
+  <div class="small">
+    גיבוי: <a id="backup">שמירת גיבוי</a> · <a id="restore">שחזור מגיבוי</a>
+    <input type="file" id="restoreFile" accept=".json" hidden>
+  </div>
+  <div class="small">
+    <a id="resetMonth" class="danger">איפוס החודש המוצג</a> · <a id="resetAll" class="danger">מחיקת כל הנתונים</a>
+  </div>
+  <div class="small">הנתונים נשמרים רק בדפדפן של המכשיר הזה</div>
+</div>
+
+<dialog id="dlg">
+  <h3 id="dlgTitle">עריכת משמרת</h3>
+  <label>התחלה</label><input type="datetime-local" id="inStart">
+  <label>סיום</label><input type="datetime-local" id="inEnd">
+  <div class="row">
+    <button class="btn primary" id="dlgSave">שמירה</button>
+    <button class="btn" id="dlgCancel">ביטול</button>
+    <button class="btn danger" id="dlgDelete">מחיקה</button>
+  </div>
+</dialog>
+<dialog id="askDlg">
+  <div id="askMsg" style="white-space:pre-line;font-size:16px;line-height:1.5"></div>
+  <div class="row">
+    <button class="btn primary" id="askYes">אישור</button>
+    <button class="btn" id="askNo">ביטול</button>
+  </div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = 'shifts-v1';
+const DAYS = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','שבת'];
+const MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+
+let data = load();
+let view = (() => { const d = new Date(); return {y:d.getFullYear(), m:d.getMonth()}; })();
+let editingId = null;
+
+function load(){
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.shifts)) return d; } catch(e){}
+  return {shifts:[], active:null};
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch(e){ toast('שגיאה בשמירה בדפדפן'); }
+}
+function ask(msg, yes){
+  return new Promise(res => {
+    const d = document.getElementById('askDlg');
+    document.getElementById('askMsg').textContent = msg;
+    const y = document.getElementById('askYes'), n = document.getElementById('askNo');
+    y.textContent = yes || 'אישור';
+    const done = v => { y.onclick = n.onclick = d.oncancel = null; if (d.open) d.close(); res(v); };
+    y.onclick = () => done(true); n.onclick = () => done(false); d.oncancel = e => { e.preventDefault(); done(false); };
+    d.showModal();
+  });
+}
+const pad = n => String(n).padStart(2,'0');
+const minute = ts => Math.floor(ts/60000)*60000;           // עיגול כלפי מטה לדקה
+const mins = s => Math.round((s.end - s.start)/60000);
+const hm = m => Math.floor(m/60) + ':' + pad(m%60);
+const hmLong = m => { m=Math.round(m); const h=Math.floor(m/60), n=m%60; return h && n ? h+' שע׳ '+n+' דק׳' : h ? h+' שע׳' : n+' דק׳'; };
+const timeStr = ts => { const d = new Date(ts); return pad(d.getHours())+':'+pad(d.getMinutes()); };
+const dateStr = ts => { const d = new Date(ts); return pad(d.getDate())+'/'+pad(d.getMonth()+1); };
+const dayKey = ts => { const d = new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
+const toLocalInput = ts => { const d = new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes()); };
+
+function monthShifts(){
+  return data.shifts
+    .filter(s => { const d = new Date(s.start); return d.getFullYear()===view.y && d.getMonth()===view.m; })
+    .sort((a,b) => a.start - b.start);
+}
+function groupByDay(list){
+  const g = {};
+  list.forEach(s => (g[dayKey(s.start)] ||= []).push(s));
+  return g;
+}
+
+function render(){
+  document.getElementById('monthTitle').textContent = MONTHS[view.m] + ' ' + view.y;
+  const list = monthShifts();
+  const groups = groupByDay(list);
+  const total = list.reduce((a,s) => a + mins(s), 0);
+  document.getElementById('mTotal').textContent = hm(total);
+  document.getElementById('mDays').textContent = Object.keys(groups).length;
+
+  const box = document.getElementById('list');
+  if (!list.length) { box.innerHTML = '<div class="empty">אין משמרות בחודש הזה</div>'; }
+  else {
+    box.innerHTML = Object.keys(groups).sort().reverse().map(k => {
+      const arr = groups[k], d = new Date(arr[0].start);
+      const sum = arr.reduce((a,s) => a + mins(s), 0);
+      return '<div class="day"><div class="dayhead"><span>יום '+DAYS[d.getDay()]+' '+dateStr(arr[0].start)+'</span><span>'+hm(sum)+'</span></div>' +
+        arr.map(s => '<div class="shift" data-id="'+s.id+'"><span>'+timeStr(s.start)+' – '+timeStr(s.end)+'</span><span>'+hm(mins(s))+'</span></div>').join('') + '</div>';
+    }).join('');
+  }
+  renderStatus();
+}
+
+function renderStatus(){
+  const btn = document.getElementById('mainBtn'), label = document.getElementById('label'), timer = document.getElementById('timer');
+  if (data.active) {
+    const sec = Math.max(0, Math.floor((Date.now() - data.active.start)/1000));
+    label.textContent = 'במשמרת מאז ' + timeStr(data.active.start);
+    timer.textContent = Math.floor(sec/3600) + ':' + pad(Math.floor(sec%3600/60)) + ':' + pad(sec%60);
+    btn.textContent = 'סיימתי'; btn.classList.add('stop');
+  } else {
+    label.textContent = 'לא במשמרת';
+    timer.textContent = '0:00:00';
+    btn.textContent = 'התחלתי'; btn.classList.remove('stop');
+  }
+}
+setInterval(() => { if (data.active) renderStatus(); }, 1000);
+
+document.getElementById('mainBtn').onclick = async () => {
+  const now = minute(Date.now());
+  if (!data.active) {
+    data.active = {start: Date.now()};
+  } else {
+    const st = minute(data.active.start);
+    let end = now;
+    if (end <= st) end = st + 60000; // לפחות דקה
+    if (!await ask('לסיים את המשמרת?\n\nהתחלה: ' + timeStr(st) + '\nסיום: ' + timeStr(end) + '\nסה״כ: ' + hmLong((end - st)/60000), 'סיימתי')) return;
+    data.shifts.push({id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), start: st, end});
+    data.active = null;
+    const d = new Date(end); view = {y:d.getFullYear(), m:d.getMonth()};
+  }
+  save(); render();
+};
+
+document.getElementById('prev').onclick = () => { view.m++; if (view.m>11){view.m=0;view.y++;} render(); };
+document.getElementById('next').onclick = () => { view.m--; if (view.m<0){view.m=11;view.y--;} render(); };
+
+/* עריכה / הוספה */
+const dlg = document.getElementById('dlg');
+document.getElementById('list').addEventListener('click', e => {
+  const el = e.target.closest('.shift'); if (!el) return;
+  const s = data.shifts.find(x => x.id === el.dataset.id); if (!s) return;
+  editingId = s.id;
+  document.getElementById('dlgTitle').textContent = 'עריכת משמרת';
+  document.getElementById('inStart').value = toLocalInput(s.start);
+  document.getElementById('inEnd').value = toLocalInput(s.end);
+  document.getElementById('dlgDelete').style.display = '';
+  dlg.showModal();
+});
+document.getElementById('addManual').onclick = () => {
+  editingId = null;
+  const base = new Date(view.y, view.m, Math.min(new Date().getDate(), 28), 8, 0).getTime();
+  document.getElementById('dlgTitle').textContent = 'הוספת משמרת';
+  document.getElementById('inStart').value = toLocalInput(base);
+  document.getElementById('inEnd').value = toLocalInput(base + 8*3600000);
+  document.getElementById('dlgDelete').style.display = 'none';
+  dlg.showModal();
+};
+document.getElementById('dlgCancel').onclick = () => dlg.close();
+document.getElementById('dlgSave').onclick = () => {
+  const s = new Date(document.getElementById('inStart').value).getTime();
+  const e = new Date(document.getElementById('inEnd').value).getTime();
+  if (isNaN(s) || isNaN(e) || e <= s) { toast('הסיום חייב להיות אחרי ההתחלה'); return; }
+  if (editingId) { const x = data.shifts.find(v => v.id === editingId); x.start = minute(s); x.end = minute(e); }
+  else data.shifts.push({id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), start: minute(s), end: minute(e)});
+  save(); dlg.close();
+  const d = new Date(s); view = {y:d.getFullYear(), m:d.getMonth()}; render();
+};
+document.getElementById('dlgDelete').onclick = async () => {
+  if (!await ask('למחוק את המשמרת?', 'מחיקה')) return;
+  data.shifts = data.shifts.filter(v => v.id !== editingId);
+  save(); dlg.close(); render();
+};
+
+/* דוחות */
+function reportText(){
+  const list = monthShifts(), groups = groupByDay(list);
+  const total = list.reduce((a,s) => a + mins(s), 0);
+  let t = '📋 *דוח שעות – ' + MONTHS[view.m] + ' ' + view.y + '*\n' + (data.name ? '👤 ' + data.name + '\n' : '') + '\n';
+  Object.keys(groups).sort().forEach(k => {
+    const arr = groups[k], d = new Date(arr[0].start);
+    const sum = arr.reduce((a,s) => a + mins(s), 0);
+    t += '▫️ ' + DAYS[d.getDay()] + ' ' + dateStr(arr[0].start) + ' | ' +
+      arr.map(s => timeStr(s.start)+'–'+timeStr(s.end)).join(' ו-') + ' | ' + hmLong(sum) + '\n';
+  });
+  t += '\n━━━━━━━━━━\n⏱ *סה״כ: ' + hmLong(total) + '* (' + hm(total) + ')\n📅 ימי עבודה: ' + Object.keys(groups).length;
+  return t;
+}
+function reportCSV(){
+  const rows = data.name ? [['שם', data.name], []] : [];
+  rows.push(['תאריך','יום','התחלה','סיום','משך (שעות:דקות)']);
+  monthShifts().forEach(s => {
+    const d = new Date(s.start);
+    rows.push([dateStr(s.start)+'/'+d.getFullYear(), DAYS[d.getDay()], timeStr(s.start), timeStr(s.end), hm(mins(s))]);
+  });
+  rows.push([]); rows.push(['סה״כ','','','', hm(monthShifts().reduce((a,s)=>a+mins(s),0))]);
+  return '﻿' + rows.map(r => r.join(',')).join('\r\n');
+}
+const fileName = () => 'שעות-' + (data.name ? data.name.replace(/[^\p{L}\p{N} ._-]/gu,'') + '-' : '') + view.y + '-' + pad(view.m+1) + '.csv';
+
+document.getElementById('wa').onclick = () => {
+  if (!monthShifts().length) return toast('אין נתונים לשליחה');
+  window.open('https://wa.me/?text=' + encodeURIComponent(reportText()), '_blank');
+};
+document.getElementById('copy').onclick = async () => {
+  if (!monthShifts().length) return toast('אין נתונים להעתקה');
+  try { await navigator.clipboard.writeText(reportText()); toast('הדוח הועתק'); }
+  catch(e){ toast('ההעתקה נחסמה בדפדפן'); }
+};
+document.getElementById('file').onclick = async () => {
+  if (!monthShifts().length) return toast('אין נתונים לשמירה');
+  const blob = new Blob([reportCSV()], {type:'text/csv'});
+  const f = new File([blob], fileName(), {type:'text/csv'});
+  if (navigator.canShare && navigator.canShare({files:[f]})) {
+    try { await navigator.share({files:[f], title:'דוח שעות'}); return; } catch(e){ if (e.name==='AbortError') return; }
+  }
+  download(blob, fileName());
+};
+function download(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('הקובץ נשמר');
+}
+
+/* גיבוי */
+document.getElementById('backup').onclick = () =>
+  download(new Blob([JSON.stringify(data)], {type:'application/json'}), 'גיבוי-שעות-' + dayKey(Date.now()) + '.json');
+document.getElementById('restore').onclick = () => document.getElementById('restoreFile').click();
+document.getElementById('restoreFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = async () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!Array.isArray(d.shifts)) throw 0;
+      if (!await ask('לשחזר מהגיבוי? הנתונים הנוכחיים יוחלפו.', 'שחזור')) return;
+      data = {shifts:d.shifts, active:d.active||null, name:d.name||''}; nameEl.value = data.name; save(); render(); toast('שוחזר בהצלחה');
+    } catch(_) { toast('קובץ גיבוי לא תקין'); }
+  };
+  r.readAsText(f); e.target.value = '';
+};
+
+document.getElementById('resetMonth').onclick = async () => {
+  const n = monthShifts().length;
+  if (!n) return toast('אין נתונים בחודש הזה');
+  if (!await ask('למחוק ' + n + ' משמרות של ' + MONTHS[view.m] + ' ' + view.y + '?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
+  const ids = new Set(monthShifts().map(x => x.id));
+  data.shifts = data.shifts.filter(x => !ids.has(x.id));
+  save(); render(); toast('החודש אופס');
+};
+document.getElementById('resetAll').onclick = async () => {
+  if (!data.shifts.length && !data.active) return toast('אין נתונים למחיקה');
+  if (!await ask('למחוק את כל המשמרות מכל החודשים?\nאי אפשר לשחזר (אלא מגיבוי).', 'מחיקה')) return;
+  if (!await ask('בטוח? זו הפעולה האחרונה לפני המחיקה.', 'כן, למחוק')) return;
+  data.shifts = []; data.active = null;
+  save(); render(); toast('כל הנתונים נמחקו');
+};
+
+function toast(msg){
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+const nameEl = document.getElementById('name');
+nameEl.value = data.name || '';
+nameEl.oninput = () => { data.name = nameEl.value.trim(); save(); };
+render();
+</script>
+</body>
+</html>
